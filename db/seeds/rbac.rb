@@ -7,17 +7,19 @@ puts "   Available permissions: #{total_permissions}"
 
 puts "🏷️ Creating default Roles..."
 
-# Account Owner - Full access to account resources
+# Account Owner - Full access within an account (scoped, type=account).
+# Before multi-account this was a global type=user role; now it's per-account.
 account_owner = Role.find_or_initialize_by(key: 'account_owner')
+account_owner.name = 'Admin'
+account_owner.description = 'Full access to a single account and all its resources'
+account_owner.system = true
+account_owner.type = 'account'
 if account_owner.new_record?
-  account_owner.name = 'Account Owner'
-  account_owner.description = 'Full access to account and all its resources'
-  account_owner.system = true
-  account_owner.type = 'user'
   account_owner.save!
   puts "   ✅ Created role: #{account_owner.name}"
 else
-  puts "   ♻️ Role already exists: #{account_owner.name}"
+  account_owner.save! if account_owner.changed?
+  puts "   ♻️ Role updated: #{account_owner.name} (type=#{account_owner.type})"
 end
 
 # Get all permissions except Account Owner specific ones
@@ -99,20 +101,16 @@ puts "   📊 Total available permissions: #{ResourceActionsConfig.all_permissio
 
 # Agent (basic user)
 agent = Role.find_or_initialize_by(key: 'agent')
+agent.name = 'Agente'
+agent.description = 'Basic user with limited access'
+agent.system = true
+agent.type = 'account'
 if agent.new_record?
-  agent.name = 'Agent'
-  agent.description = 'Basic user with limited access'
-  agent.system = true
-  agent.type = 'account'
   agent.save!
   puts "   ✅ Created role: #{agent.name}"
 else
-  puts "   ♻️ Role already exists: #{agent.name}"
-  # Atualizar o tipo da role existente se necessário
-  if agent.type != 'account'
-    agent.update!(type: 'account')
-    puts "   🔄 Updated role type to 'account': #{agent.name}"
-  end
+  agent.save! if agent.changed?
+  puts "   ♻️ Role updated: #{agent.name}"
 end
 
 agent_permissions = [
@@ -152,5 +150,29 @@ agent_permissions.select { |key| ResourceActionsConfig.valid_permission?(key) }.
   agent.role_permissions_actions.create!(permission_key: permission_key)
 end
 puts "   📋 Assigned #{agent_permissions.select { |key| ResourceActionsConfig.valid_permission?(key) }.size} permissions to #{agent.name}"
+
+# Super Admin - Platform operator with full access across every account.
+# NOT scoped to any account (type=user, account_id always NULL in user_roles).
+# Combined with the `Accountable` concern's bypass, super_admins see raw
+# cross-account data.
+super_admin = Role.find_or_initialize_by(key: 'super_admin')
+super_admin.name = 'Super-admin'
+super_admin.description = 'Platform operator with unrestricted cross-account access'
+super_admin.system = true
+super_admin.type = 'user'
+if super_admin.new_record?
+  super_admin.save!
+  puts "   ✅ Created role: #{super_admin.name}"
+else
+  super_admin.save! if super_admin.changed?
+  puts "   ♻️ Role updated: #{super_admin.name}"
+end
+
+super_admin_permissions = ResourceActionsConfig.all_permission_keys.select { |key| ResourceActionsConfig.valid_permission?(key) }
+super_admin.role_permissions_actions.destroy_all
+super_admin_permissions.each do |permission_key|
+  super_admin.role_permissions_actions.create!(permission_key: permission_key)
+end
+puts "   📋 Assigned #{super_admin_permissions.size} permissions to #{super_admin.name}"
 
 puts "✅ RBAC seeds created successfully!"

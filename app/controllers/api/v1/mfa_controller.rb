@@ -106,7 +106,9 @@ class Api::V1::MfaController < Api::BaseController
 
     data = {
       user: user_data(user),
-      accounts: [RuntimeConfig.account].compact
+      accounts: user_accounts_payload(user),
+      active_account_id: user.resolved_active_account_id,
+      super_admin: user.super_admin?
     }
     if access_token
       data[:access_token] = access_token.token

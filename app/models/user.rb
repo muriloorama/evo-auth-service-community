@@ -77,6 +77,8 @@ class User < ApplicationRecord
 
   has_many :user_roles, dependent: :destroy
   has_many :roles, through: :user_roles
+  has_many :accounts, -> { distinct }, through: :user_roles
+  belongs_to :active_account, class_name: 'Account', optional: true
 
   before_validation :set_password_and_uid, on: :create
 
@@ -145,7 +147,7 @@ class User < ApplicationRecord
   def role_data
     return nil unless persisted?
     return @role_data if defined?(@role_data)
-    
+
     # Use eager loaded association if available, otherwise query
     user_role = if association(:user_roles).loaded?
       # When eager loaded, use the loaded collection (no query)
@@ -154,9 +156,9 @@ class User < ApplicationRecord
       # Fallback to query when not eager loaded
       user_roles.joins(:role).first
     end
-    
+
     return @role_data = nil unless user_role
-    
+
     # Access role - will use eager loaded association if available
     role = user_role.role
     @role_data = role ? {
@@ -164,6 +166,57 @@ class User < ApplicationRecord
       key: role.key,
       name: role.name
     } : nil
+  end
+
+  def super_admin?
+    has_role?('super_admin')
+  end
+
+  # Accounts the user belongs to, each with the role they hold in that account.
+  # Shape: [{ id:, number:, name:, slug:, status:, role: { id:, key:, name: } }, ...]
+  def accounts_with_roles
+    user_roles
+      .where.not(account_id: nil)
+      .includes(:account, :role)
+      .filter_map do |ur|
+        next unless ur.account
+
+        {
+          id:     ur.account.id,
+          number: ur.account.number,
+          name:   ur.account.name,
+          slug:   ur.account.slug,
+          status: ur.account.status,
+          role:   { id: ur.role.id, key: ur.role.key, name: ur.role.name }
+        }
+      end
+  end
+
+  # Resolves the account to use for this session. Prefers the explicit
+  # active_account_id; falls back to the first account the user belongs to.
+  #
+  # Super admins can operate on any account — we do not require them to hold
+  # a UserRole in the one they switched to. The stored active_account_id is
+  # trusted as long as the target account still exists; otherwise we pick the
+  # oldest account so the UI never lands on a blank workspace.
+  def resolved_active_account_id
+    if super_admin?
+      return active_account_id if active_account_id.present? && Account.exists?(id: active_account_id)
+      return Account.order(:created_at).first&.id
+    end
+
+    return active_account_id if active_account_id.present? && accounts.exists?(id: active_account_id)
+
+    accounts.first&.id
+  end
+
+  # Returns the sequential `number` of the resolved active account — the
+  # Chatwoot-style identifier surfaced in URLs and the JWT.
+  def resolved_active_account_number
+    account_id = resolved_active_account_id
+    return nil if account_id.blank?
+
+    Account.where(id: account_id).pick(:number)
   end
   
   # Métodos de autenticação movidos para seção pública para uso em seeds

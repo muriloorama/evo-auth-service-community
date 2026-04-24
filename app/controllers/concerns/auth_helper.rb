@@ -356,13 +356,13 @@ module AuthHelper
   
   # Method to generate successful token validation response for regular user
   def render_user_validation_success
-    account = RuntimeConfig.account
-    accounts = account ? [account.merge('role' => current_user.role_data)] : []
-
     success_response(
       data: {
         user: UserSerializer.full(current_user),
-        accounts: accounts,
+        accounts: user_accounts_payload(current_user),
+        active_account_id: current_user.resolved_active_account_id,
+        active_account_number: current_user.resolved_active_account_number,
+        super_admin: current_user.super_admin?,
         token: token
       },
       message: 'Login successful'
@@ -391,17 +391,37 @@ module AuthHelper
 
   # Method to generate successful token validation response for AccessToken
   def render_access_token_validation_success
-    account = RuntimeConfig.account
-    accounts = account ? [account.merge('role' => current_user.role_data)] : []
-
     success_response(
       data: {
         user: UserSerializer.full(current_user),
-        accounts: accounts,
+        accounts: user_accounts_payload(current_user),
+        active_account_id: current_user.resolved_active_account_id,
+        active_account_number: current_user.resolved_active_account_number,
+        super_admin: current_user.super_admin?,
         token: token
       },
       message: 'Token validation successful'
     )
+  end
+
+  # Builds the `accounts` array returned by the validation endpoints.
+  # Falls back to the legacy single-account list while no real accounts are seeded
+  # (keeps dev/test environments mid-migration usable).
+  def user_accounts_payload(user)
+    real = user.accounts_with_roles.map do |acc|
+      {
+        'id'     => acc[:id],
+        'number' => acc[:number],
+        'name'   => acc[:name],
+        'slug'   => acc[:slug],
+        'status' => acc[:status],
+        'role'   => acc[:role]
+      }
+    end
+    return real if real.any?
+
+    legacy = RuntimeConfig.account
+    legacy ? [legacy.merge('role' => user.role_data)] : []
   end
 
   def create_user

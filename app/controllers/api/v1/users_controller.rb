@@ -20,14 +20,17 @@ class Api::V1::UsersController < Api::BaseController
     builder = AgentBuilder.new(
       email: new_user_params['email'],
       name: new_user_params['name'],
+      password: new_user_params['password'],
       role: new_user_params['role'],
       availability: new_user_params['availability'],
       inviter: current_user
     )
 
     @user = builder.perform
+    payload = { user: UserSerializer.full(@user) }
+    payload[:temporary_password] = builder.generated_password if builder.generated_password.present?
     success_response(
-      data: { user: UserSerializer.full(@user) },
+      data: payload,
       message: 'User created successfully',
       status: :created
     )

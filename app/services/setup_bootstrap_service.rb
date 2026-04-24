@@ -23,11 +23,12 @@ class SetupBootstrapService
       ActiveRecord::Base.connection.execute("SELECT pg_advisory_xact_lock(#{BOOTSTRAP_LOCK_KEY})")
       raise AlreadyBootstrappedError, 'Installation already completed' if User.count > 0
 
-      ensure_account_config
-      user      = create_user
-      assign_global_role(user)
+      account = ensure_account_config
+      user    = create_user
+      assign_roles(user, account)
+      user.update!(active_account_id: account.id)
 
-      { user: user }
+      { user: user, account: account }
     end
 
     activate_licensing(result[:user])
@@ -43,19 +44,13 @@ class SetupBootstrapService
   end
 
   def ensure_account_config
-    return if RuntimeConfig.account
-
-    RuntimeConfig.set('account', {
-      id:            SecureRandom.uuid,
+    Account.order(:created_at).first || Account.create!(
       name:          'Evolution Community',
       domain:        'localhost',
       support_email: @email,
       locale:        'en',
-      status:        'active',
-      features:      {},
-      settings:      {},
-      custom_attributes: {}
-    })
+      status:        'active'
+    )
   end
 
   def create_user
@@ -73,9 +68,14 @@ class SetupBootstrapService
     )
   end
 
-  def assign_global_role(user)
-    role = Role.find_by!(key: 'account_owner')
-    UserRole.assign_role_to_user(user, role) unless user.has_role?('account_owner')
+  def assign_roles(user, account)
+    # Platform operator (global, cross-account).
+    super_admin_role = Role.find_by!(key: 'super_admin')
+    UserRole.assign_role_to_user(user, super_admin_role)
+
+    # Owner of the default account (scoped).
+    owner_role = Role.find_by!(key: 'account_owner')
+    UserRole.assign_role_to_user(user, owner_role, account: account)
   end
 
   def create_oauth_app

@@ -23,8 +23,11 @@ class RuntimeConfig < ApplicationRecord
     find_by(key: key)&.destroy
   end
 
-  # Atalho para o account fixo do sistema
+  # Backward-compatible shim for callsites still expecting a hash.
+  # Prefers a real `Account` row (multi-account mode). Falls back to the
+  # legacy JSON blob in `runtime_configs` for environments mid-migration.
+  # Remove once no callsite reads this hash shape.
   def self.account
-    get_json('account')
+    Account.order(:created_at).first&.to_legacy_hash || get_json('account')
   end
 end

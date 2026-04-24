@@ -55,11 +55,26 @@ Rails.application.routes.draw do
           post :forgot_password
           post :reset_password
           post :confirmation
+          post :switch_account
         end
       end
 
       # MFA verification (login flow)
       post 'mfa/verify', to: 'auth#verify_mfa'
+
+      # Super-admin platform endpoints. Gated by Admin::BaseController to
+      # users holding the `super_admin` global role.
+      namespace :admin do
+        resources :accounts do
+          resources :memberships, only: %i[index create destroy]
+        end
+        resources :users do
+          member do
+            post   :grant_super_admin
+            delete :revoke_super_admin
+          end
+        end
+      end
 
       # Permission check endpoint
       resources :permissions, only: [:index] do

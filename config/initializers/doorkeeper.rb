@@ -155,30 +155,32 @@ Doorkeeper::JWT.configure do
   token_payload do |opts|
     resource_owner_id = opts[:resource_owner_id]
     user = resource_owner_id ? User.find_by(id: resource_owner_id) : nil
-    
-    if user
-      {
-        iss: ENV.fetch("DOORKEEPER_JWT_ISS", "evo-auth-service"),
-        aud: ENV.fetch("DOORKEEPER_JWT_AUD", '[]'),
-        jti: SecureRandom.uuid,
-        iat: Time.current.utc.to_i,
-        exp: opts[:expires_in].seconds.from_now.to_i,
-        sub: user.id.to_s,
-        email: user.email,
-        name: user.name,
-        type: user.type,
-        role: user.role_data,
-        setup_active: Licensing::Runtime.context&.active? || false
-      }
-    else
-      {
-        iss: ENV.fetch("DOORKEEPER_JWT_ISS", "evo-auth-service"),
-        aud: ENV.fetch("DOORKEEPER_JWT_AUD", '[]'),
-        jti: SecureRandom.uuid,
-        iat: Time.current.utc.to_i,
-        exp: opts[:expires_in].seconds.from_now.to_i,
-        setup_active: Licensing::Runtime.context&.active? || false
-      }
-    end
+
+    base = {
+      iss: ENV.fetch("DOORKEEPER_JWT_ISS", "evo-auth-service"),
+      aud: ENV.fetch("DOORKEEPER_JWT_AUD", '[]'),
+      jti: SecureRandom.uuid,
+      iat: Time.current.utc.to_i,
+      exp: opts[:expires_in].seconds.from_now.to_i,
+      setup_active: Licensing::Runtime.context&.active? || false
+    }
+
+    next base unless user
+
+    accounts = user.accounts_with_roles
+    active_account_id = user.resolved_active_account_id
+    active_account_number = user.resolved_active_account_number
+
+    base.merge(
+      sub: user.id.to_s,
+      email: user.email,
+      name: user.name,
+      type: user.type,
+      role: user.role_data,
+      super_admin: user.super_admin?,
+      active_account_id: active_account_id,
+      active_account_number: active_account_number,
+      accounts: accounts
+    )
   end
 end

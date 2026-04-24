@@ -8,6 +8,9 @@ module RoleSerializer
 
     {
       id: role.id,
+      key: role.key,
+      type: role.type,
+      system: role.system,
       name: role.name,
       description: role.description,
       permissions: role.permissions_by_resource,
@@ -21,6 +24,9 @@ module RoleSerializer
 
     {
       id: role.id,
+      key: role.key,
+      type: role.type,
+      system: role.system,
       name: role.name,
       description: role.description
     }

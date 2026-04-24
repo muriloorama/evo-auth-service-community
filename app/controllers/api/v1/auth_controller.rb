@@ -82,15 +82,50 @@ class Api::V1::AuthController < Api::BaseController
   end
 
   def me
-    account = RuntimeConfig.account
-    accounts = account ? [account.merge('role' => current_user.role_data)] : []
-
     success_response(
       data: {
         user: UserSerializer.full(current_user),
-        accounts: accounts
+        accounts: user_accounts_payload(current_user),
+        active_account_id: current_user.resolved_active_account_id,
+        active_account_number: current_user.resolved_active_account_number,
+        super_admin: current_user.super_admin?
       },
       message: 'User profile retrieved successfully'
+    )
+  end
+
+  # Switches the user's active account and reissues a JWT reflecting the change.
+  # Body: { account_id: <uuid> } OR { account_number: <int> }. The user must
+  # belong to the target account (super admins may switch to any account).
+  def switch_account
+    target = resolve_switch_target
+    return error_response('VALIDATION_ERROR', 'account_id or account_number is required', status: :unprocessable_entity) if target == :missing_param
+    return error_response('NOT_FOUND', 'Account not found', status: :not_found) if target.nil?
+
+    unless current_user.super_admin? || current_user.accounts.exists?(id: target.id)
+      return error_response('FORBIDDEN', 'You do not belong to this account', status: :forbidden)
+    end
+
+    ActiveRecord::Base.transaction do
+      current_user.update!(active_account_id: target.id)
+    end
+
+    invalidate_user_tokens(current_user)
+    new_token = create_oauth_token(current_user)
+    set_refresh_cookie(new_token.refresh_token)
+    set_access_token_cookie(new_token.token)
+
+    success_response(
+      data: {
+        access_token:          new_token.token,
+        expires_in:            new_token.expires_in,
+        token_type:            'Bearer',
+        active_account_id:     target.id,
+        active_account_number: target.number,
+        accounts:              user_accounts_payload(current_user),
+        super_admin:           current_user.super_admin?
+      },
+      message: 'Account switched successfully'
     )
   end
 
@@ -121,11 +156,18 @@ class Api::V1::AuthController < Api::BaseController
     token_validator = TokenValidationService.new(request)
     result = token_validator.validate!
 
-    account = RuntimeConfig.account
-    accounts = account ? [account.merge('role' => result[:user][:role])] : []
+    user = User.find_by(id: result[:user][:id])
+    accounts = user ? user_accounts_payload(user) : []
+    active = user&.resolved_active_account_id
+    active_number = user&.resolved_active_account_number
 
     success_response(
-      data: result.merge(accounts: accounts),
+      data: result.merge(
+        accounts: accounts,
+        active_account_id: active,
+        active_account_number: active_number,
+        super_admin: user&.super_admin? || false
+      ),
       message: 'Token validated successfully'
     )
   rescue TokenValidationService::InvalidToken => e
@@ -321,6 +363,19 @@ class Api::V1::AuthController < Api::BaseController
   end
 
   private
+
+  # Returns Account | nil (not found) | :missing_param.
+  # Accepts either `account_id` (UUID) or `account_number` (integer), matching
+  # the Chatwoot-style URL scheme where the public identifier is the number.
+  def resolve_switch_target
+    if params[:account_number].present?
+      Account.find_by(number: params[:account_number].to_i)
+    elsif params[:account_id].present?
+      Account.find_by(id: params[:account_id])
+    else
+      :missing_param
+    end
+  end
 
   def validation_error_details(user)
     user.errors.map do |error|

@@ -9,21 +9,18 @@ puts "✅ Seeded RBAC system with roles, actions and permissions"
 puts "   - Roles: #{Role.count}"
 puts "   - Role Permission Actions: #{RolePermissionsAction.count}"
 
-puts "🏢 Seeding account config..."
-unless RuntimeConfig.account
-  RuntimeConfig.set('account', {
-    id: SecureRandom.uuid,
+puts "🏢 Seeding default account..."
+unless Account.exists?
+  Account.create!(
     name: 'Evolution Community',
     domain: 'localhost',
     support_email: 'support@evolution.com',
     locale: 'en',
-    status: 'active',
-    features: {},
-    settings: {},
-    custom_attributes: {}
-  })
+    status: 'active'
+  )
 end
-puts "✅ Account config: #{RuntimeConfig.account['name']} (ID: #{RuntimeConfig.account['id']})"
+default_account = Account.order(:created_at).first
+puts "✅ Account: #{default_account.name} (ID: #{default_account.id})"
 
 puts ""
 puts "🚀 Run the setup wizard at /setup to create the first admin user."
