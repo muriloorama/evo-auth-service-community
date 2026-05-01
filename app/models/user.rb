@@ -182,12 +182,16 @@ class User < ApplicationRecord
         next unless ur.account
 
         {
-          id:     ur.account.id,
-          number: ur.account.number,
-          name:   ur.account.name,
-          slug:   ur.account.slug,
-          status: ur.account.status,
-          role:   { id: ur.role.id, key: ur.role.key, name: ur.role.name }
+          id:       ur.account.id,
+          number:   ur.account.number,
+          name:     ur.account.name,
+          slug:     ur.account.slug,
+          status:   ur.account.status,
+          role:     { id: ur.role.id, key: ur.role.key, name: ur.role.name },
+          # Forward the raw JSONB columns so token-validation responses
+          # carry per-account feature/limit overrides into other services.
+          features: ur.account.features,
+          settings: ur.account.settings
         }
       end
   end

@@ -28,6 +28,19 @@ class Api::V1::Admin::MembershipsController < Api::V1::Admin::BaseController
     role = Role.find_by(key: role_key)
     return validation_error("role '#{role_key}' not found") unless role
 
+    # FeatureGate — cap number of "agent" memberships per workspace.
+    # Other roles (admin, super_admin) bypass the cap. nil cap = unlimited.
+    if role_key == 'agent' && (cap = AccountFeatureGate.limit(@account, 'limits.max_agents'))
+      current = @account.user_roles.joins(:role).where(roles: { key: 'agent' }).count
+      if current >= cap
+        return error_response(
+          ApiErrorCodes::VALIDATION_ERROR,
+          "Workspace atingiu o limite de operadores (#{cap}).",
+          status: :unprocessable_entity
+        )
+      end
+    end
+
     user, newly_created = find_or_invite_user(email)
     return unless user # find_or_invite_user already rendered on failure
 

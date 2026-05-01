@@ -410,12 +410,18 @@ module AuthHelper
   def user_accounts_payload(user)
     real = user.accounts_with_roles.map do |acc|
       {
-        'id'     => acc[:id],
-        'number' => acc[:number],
-        'name'   => acc[:name],
-        'slug'   => acc[:slug],
-        'status' => acc[:status],
-        'role'   => acc[:role]
+        'id'       => acc[:id],
+        'number'   => acc[:number],
+        'name'     => acc[:name],
+        'slug'     => acc[:slug],
+        'status'   => acc[:status],
+        'role'     => acc[:role],
+        # Feature/limit overrides so downstream services (evo-ai-crm) can
+        # gate functionality without making a second hop to auth. Keep the
+        # raw JSONB values — the consumer merges them with its own copy of
+        # the YAML defaults.
+        'features' => acc[:features],
+        'settings' => acc[:settings]
       }
     end
     return real if real.any?
